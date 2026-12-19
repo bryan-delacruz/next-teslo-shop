@@ -16,6 +16,14 @@ export const getPaginatedUsers = async () => {
   const users = await prisma.user.findMany({
     orderBy: {
       name: 'desc'
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      emailVerified: true,
+      role: true,
+      image: true,
     }
   })
 

@@ -88,6 +88,7 @@ export const PlaceOrder = () => {
         <p className="text-red-500">{errorMessage}</p>
         <button
           onClick={onPlaceOrder}
+          disabled={isPlacingOrder}
           className={clsx(
             {
               "btn-primary": !isPlacingOrder,

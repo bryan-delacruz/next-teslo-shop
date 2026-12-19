@@ -1,5 +1,6 @@
 'use server'
 
+import { auth } from '@/auth.config';
 import prisma from '@/lib/prisma';
 import { Gender, Product, Size } from '@prisma/client';
 import { revalidatePath } from 'next/cache';
@@ -8,6 +9,9 @@ import { z } from 'zod'
 import { v2 as cloudinary } from 'cloudinary';
 
 cloudinary.config(process.env.CLOUDINARY_URL ?? '')
+
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif']);
 
 const productSchema = z.object({
   id: z.string().uuid().optional().nullable(),
@@ -20,8 +24,8 @@ const productSchema = z.object({
     .transform(val => Number(val.toFixed(2))),
   inStock: z.coerce
     .number()
-    .min(0)
-    .transform(val => Number(val.toFixed(2))),
+    .int()
+    .min(0),
   categoryId: z.string().uuid(),
   sizes: z.coerce.string().transform(val => val.split(',')),
   tags: z.string(),
@@ -29,17 +33,21 @@ const productSchema = z.object({
 })
 
 export const createUpdateProduct = async (formData: FormData) => {
+  const session = await auth();
+  if (session?.user.role !== 'admin') {
+    return {
+      ok: false,
+      message: 'Debe ser un usuario administrador'
+    };
+  }
 
   const data = Object.fromEntries(formData)
 
   const productParsed = productSchema.safeParse(data)
 
   if (!productParsed.success) {
-    console.log(productParsed.error)
     return { ok: false }
   }
-
-  console.log(productParsed.data)
 
   const product = productParsed.data
 
@@ -51,11 +59,11 @@ export const createUpdateProduct = async (formData: FormData) => {
 
     const prismaTx = await prisma.$transaction(async (tx) => {
 
-      let product: Product
-      const tagsArrary = rest.tags.split(',').map(tag => tag.trim().toLowerCase())
+      let savedProduct: Product
+      const tagsArray = rest.tags.split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean)
 
       if (id) {
-        product = await prisma.product.update({
+        savedProduct = await tx.product.update({
           where: { id },
           data: {
             ...rest,
@@ -63,51 +71,53 @@ export const createUpdateProduct = async (formData: FormData) => {
               set: rest.sizes as Size[]
             },
             tags: {
-              set: tagsArrary
+              set: tagsArray
             }
           }
         })
 
-
-
       } else {
-        product = await prisma.product.create({
+        savedProduct = await tx.product.create({
           data: {
             ...rest,
             sizes: {
               set: rest.sizes as Size[]
             },
             tags: {
-              set: tagsArrary
+              set: tagsArray
             }
           }
         })
       }
 
-      if (formData.getAll('images')) {
-        const images = await uploadImages(formData.getAll('images') as File[])
+      const rawFiles = formData.getAll('images').filter(
+        (entry): entry is File => entry instanceof File && entry.size > 0
+      );
 
-        if (!images) {
-          throw new Error('No se pudo carga las imágenes, rollingback')
+      if (rawFiles.length > 0) {
+        const images = await uploadImages(rawFiles)
+
+        if (!images || images.some(img => img === null)) {
+          throw new Error('No se pudo cargar las imágenes, rolling back')
         }
 
-        await prisma.productImage.createMany({
-          data: images.map(image => ({
-            url: image!,
-            productId: product.id
+        await tx.productImage.createMany({
+          data: (images as string[]).map(image => ({
+            url: image,
+            productId: savedProduct.id
           }))
         })
 
       }
 
       return {
-        product
+        product: savedProduct
       }
     })
 
     revalidatePath('/admin/products')
     revalidatePath(`/admin/product/${product.slug}`)
-    revalidatePath(`/products/${product.slug}`)
+    revalidatePath(`/product/${product.slug}`)
 
     return {
       ok: true,
@@ -127,16 +137,19 @@ const uploadImages = async (images: File[]) => {
     const uploadPromises = images.map(async (image) => {
 
       try {
+        if (!ALLOWED_IMAGE_TYPES.has(image.type) || image.size > MAX_IMAGE_BYTES) {
+          return null
+        }
 
         const buffer = await image.arrayBuffer()
         const base64Image = Buffer.from(buffer).toString('base64')
 
-        return cloudinary.uploader.upload(`data:image/png;base64,${base64Image}`)
+        return cloudinary.uploader.upload(`data:${image.type};base64,${base64Image}`)
           .then(r => r.secure_url)
 
       } catch (error) {
 
-        console.log(error)
+        console.error(error)
         return null
 
       }
@@ -148,7 +161,7 @@ const uploadImages = async (images: File[]) => {
 
   } catch (error) {
 
-    console.log(error)
+    console.error(error)
     return null
 
   }

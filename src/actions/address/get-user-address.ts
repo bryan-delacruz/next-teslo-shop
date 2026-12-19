@@ -1,9 +1,13 @@
 "use server"
 
+import { auth } from "@/auth.config"
 import prisma from "@/lib/prisma"
 
-export const getUserAddress = async (userId: string) => {
+export const getUserAddress = async (_userId?: string) => {
   try {
+    const session = await auth()
+    const userId = session?.user.id
+    if (!userId) return null
 
     const address = await prisma.userAddress.findUnique({
       where:

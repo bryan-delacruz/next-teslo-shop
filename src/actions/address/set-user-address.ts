@@ -1,10 +1,19 @@
 "use server"
 
+import { auth } from "@/auth.config"
 import type { Address } from "@/interfaces"
 import prisma from "@/lib/prisma"
 
-export const setUserAddress = async (address: Address, userId: string) => {
+export const setUserAddress = async (address: Address, _userId?: string) => {
   try {
+    const session = await auth()
+    const userId = session?.user.id
+    if (!userId) {
+      return {
+        ok: false,
+        message: "Debe estar autenticado"
+      }
+    }
 
     const newAddress = await createOrReplaceAddress(address, userId)
 

@@ -1,18 +1,30 @@
 'use server'
+import { auth } from "@/auth.config"
 import prisma from "@/lib/prisma"
 
 export const setTransactionId = async (orderId: string, transactionId: string) => {
-  try {
+  const session = await auth()
+  if (!session?.user) {
+    return {
+      ok: false,
+      message: "Debe de estar autenticado"
+    }
+  }
 
-    const order = await prisma.order.update({
-      where: { id: orderId },
-      data: { transactionId: transactionId }
+  try {
+    const where = session.user.role === "admin"
+      ? { id: orderId, isPaid: false }
+      : { id: orderId, userId: session.user.id, isPaid: false }
+
+    const { count } = await prisma.order.updateMany({
+      where,
+      data: { transactionId }
     })
 
-    if (!order) {
+    if (count === 0) {
       return {
         ok: false,
-        message: `No se encontró una orden con el ${orderId}`
+        message: `No se encontró una orden pendiente con el ${orderId}`
       }
     }
 

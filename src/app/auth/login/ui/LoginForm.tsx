@@ -16,8 +16,11 @@ export const LoginForm = () => {
 
   useEffect(() => {
     if (state === "Success") {
-      const redirectTo = searchParams.get("redirectTo") || "/"
-      // router.replace("/")
+      const rawRedirect = searchParams.get("redirectTo") || "/"
+      const redirectTo =
+        rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
+          ? rawRedirect
+          : "/"
       window.location.replace(redirectTo)
     }
   }, [state, searchParams])
@@ -43,7 +46,7 @@ export const LoginForm = () => {
         className="flex h-8 items-end space-x-1"
         aria-live="polite"
         aria-atomic="true">
-        {state === "Invalid credentials." || state === "UnknowError." && (
+        {(state === "Invalid credentials." || state === "UnknowError.") && (
           <div className="flex flex-row mb-2">
             <IoInformationOutline className="h-5 w-5 text-red-500" />
             <p className="text-sm text-red-500">{state}</p>

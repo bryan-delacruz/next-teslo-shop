@@ -46,12 +46,10 @@ export const getOrderById = async (id: string) => {
 
     if (!order) throw `${id} no existe`
 
-    if (session.user.role === "user")  {
+    if (session.user.role !== "admin") {
       if (session.user.id !== order.userId) {
         throw `La orden ${id} no le corresponde al usuario ${session.user.id}`
-        
       }
-      
     }
 
     return {
